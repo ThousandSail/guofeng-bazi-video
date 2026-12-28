@@ -1,0 +1,489 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>示例 · 取象之法</title>
+<style>
+/* 【每集改】只改 :root 的五个颜色变量 + 封面渐变底色；其余样式全系列通用 */
+:root{--ink:#EEE8DA;--red:#C8282E;--gold:#D9B46A;--accent:#E2B65C;--accent2:#5EC4E0;}
+html,body{margin:0;height:100%;background:#000;overflow:hidden;}
+body{font-family:"Noto Serif SC","Source Han Serif SC","STZhongsong","SimSun","Songti SC","Noto Serif CJK SC",serif;color:var(--ink);-webkit-user-select:none;user-select:none;}
+body.idle,body.screenrec{cursor:none;}
+#stage{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;background:#000;}
+#film{display:block;background:#07080C;}
+#cover{position:fixed;inset:0;z-index:30;display:flex;flex-direction:column;align-items:center;justify-content:center;background:radial-gradient(ellipse at 50% 45%,rgba(34,24,16,.62) 0%,rgba(8,8,12,.9) 58%,rgba(0,0,0,.96) 100%);transition:opacity .9s ease;}
+#cover.gone{opacity:0;pointer-events:none;}
+#cover.instant{transition:none;}
+#cover .seal{width:78px;height:78px;display:flex;align-items:center;justify-content:center;background:var(--red);color:#F3E6CC;font:400 58px "STXingkai","华文行楷","Xingkai SC","行楷-简","KaiTi","STKaiti","Kaiti SC","楷体","LXGW WenKai","AR PL UKai CN",serif;border-radius:3px;box-shadow:0 0 30px rgba(226,182,92,.4),inset 0 0 0 3px rgba(243,230,204,.55);margin-bottom:26px;}
+#cover h1{margin:0;padding-left:.3em;font:400 clamp(40px,6vw,92px) "STXingkai","华文行楷","Xingkai SC","行楷-简","KaiTi","STKaiti","Kaiti SC","楷体","LXGW WenKai","AR PL UKai CN",serif;letter-spacing:.16em;color:#F6EBCB;text-shadow:0 0 26px rgba(226,182,92,.45);text-align:center;}
+#cover .sub{margin-top:16px;padding-left:.5em;font-size:clamp(15px,1.8vw,24px);letter-spacing:.5em;color:#B9B2A0;text-align:center;}
+#cover .rule{width:min(46vw,480px);height:1px;margin:34px 0 36px;background:linear-gradient(90deg,transparent,var(--accent),var(--accent2),transparent);opacity:.75;}
+#cover button{font:inherit;cursor:pointer;letter-spacing:.3em;}
+#cover button:disabled{opacity:.45;cursor:wait;}
+#btnStart{font-size:clamp(17px,1.7vw,23px);padding:13px 38px 13px 48px;color:#FBF3E4;background:rgba(226,182,92,.08);border:1px solid rgba(226,182,92,.78);border-radius:2px;box-shadow:0 0 26px rgba(242,210,122,.2),inset 0 0 16px rgba(226,182,92,.06);transition:all .3s;}
+#btnStart:hover:not(:disabled){background:rgba(226,182,92,.18);box-shadow:0 0 40px rgba(242,210,122,.45);}
+#cover .row{display:flex;flex-wrap:wrap;justify-content:center;gap:10px;margin-top:16px;}
+#cover .row button{font-size:13px;padding:7px 16px 7px 20px;color:#e4d9c6;background:transparent;border:1px solid rgba(226,182,92,.4);border-radius:2px;letter-spacing:.18em;}
+#cover .row button:hover:not(:disabled){color:#fff;border-color:rgba(242,210,122,.9);}
+#cover .row button.rec{color:#e4c9b9;border-color:rgba(200,40,46,.55);}
+#cover .row button.rec:hover:not(:disabled){border-color:rgba(232,67,74,.95);}
+#cover .tips{position:absolute;bottom:3.5vh;left:0;right:0;padding:0 16px;font-size:12px;line-height:2;letter-spacing:.14em;color:#75706a;text-align:center;}
+#cover .tips b{color:#C9A86A;font-weight:400;}
+#bar{position:fixed;left:50%;bottom:12px;transform:translateX(-50%);width:min(96vw,1320px);z-index:20;box-sizing:border-box;display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:8px 12px;background:rgba(9,9,14,.86);border:1px solid rgba(226,182,92,.22);border-radius:10px;color:#ece3d6;font-size:13px;transition:opacity .45s;}
+#bar.hide{opacity:0;pointer-events:none;}
+body.recording #bar,body.recording #cover,body.screenrec #bar,body.screenrec #toast,body.screenrec #cover{display:none !important;}
+#bar button{font:inherit;font-size:12.5px;color:#EFE6D8;background:rgba(255,255,255,.04);border:1px solid rgba(226,182,92,.24);border-radius:4px;padding:5px 9px;cursor:pointer;line-height:1.1;white-space:nowrap;}
+#bar button:hover{border-color:var(--accent);color:var(--accent);}
+#bar button.on{background:rgba(226,182,92,.15);color:#F8D98E;border-color:rgba(226,182,92,.7);}
+#bar svg{width:14px;height:14px;fill:currentColor;display:block;}
+#time{min-width:98px;text-align:center;font-family:Consolas,"SF Mono",monospace;font-size:12px;color:#e6dccb;}
+#prog{position:relative;flex:1;height:22px;cursor:pointer;touch-action:none;min-width:140px;}
+#prog .trk{position:absolute;left:0;right:0;top:10px;height:3px;background:rgba(226,182,92,.16);border-radius:2px;}
+#prog .fil{position:absolute;left:0;top:10px;height:3px;width:0;background:linear-gradient(90deg,var(--accent2),var(--accent),var(--gold));border-radius:2px;}
+#prog .knb{position:absolute;top:5px;left:0;width:13px;height:13px;margin-left:-6px;border-radius:50%;background:#FFF6E6;box-shadow:0 0 10px rgba(226,182,92,.9);}
+#prog .mk{position:absolute;top:7px;width:1px;height:9px;background:rgba(226,182,92,.5);}
+#scn{display:flex;gap:3px;}
+#scn button{padding:5px 7px;font-family:Consolas,monospace;}
+#scn button.cur{color:#F8D98E;border-color:rgba(226,182,92,.8);}
+#bRec{color:#ffd9d9 !important;border-color:rgba(200,40,46,.6) !important;}
+#rec{position:fixed;top:14px;right:16px;z-index:40;display:none;align-items:center;gap:9px;padding:6px 13px;background:rgba(0,0,0,.66);border:1px solid rgba(200,40,46,.6);border-radius:20px;color:#f5d8d8;font:12px Consolas,monospace;}
+body.recording #rec{display:flex;}
+#rec .dot{width:10px;height:10px;border-radius:50%;background:#D9383A;animation:blink 1s infinite;}
+#rec button{font:inherit;color:#f5d8d8;background:transparent;border:1px solid rgba(255,255,255,.25);border-radius:10px;padding:2px 8px;cursor:pointer;}
+@keyframes blink{50%{opacity:.2}}
+#toast{position:fixed;left:50%;top:18px;transform:translateX(-50%);z-index:50;padding:8px 18px;background:rgba(8,10,16,.92);border:1px solid rgba(226,182,92,.45);border-radius:4px;color:#F3E3C0;font-size:13px;letter-spacing:.08em;opacity:0;transition:opacity .4s;pointer-events:none;}
+#toast.show{opacity:1;}
+</style>
+</head>
+<body>
+<div id="stage"><canvas id="film"></canvas></div>
+
+<div id="cover">
+  <div class="seal">象</div>
+  <h1>示例 · 取象之法</h1>
+  <div class="sub">系列名 · 模板示例</div>
+  <div class="rule"></div>
+  <button id="btnStart" disabled>字体加载中…</button>
+  <div class="row">
+    <button id="btnScreenRec" disabled title="电脑录屏软件用：进入全屏、隐藏一切界面与鼠标，黑场几秒后从头播放，播完停在最后一帧；按 Esc 退出">录屏模式（全屏 · 无界面）</button>
+    <button id="btnRecPort" class="rec" disabled>录制竖版 1080×1920</button>
+    <button id="btnRecLand" class="rec" disabled>录制横版 1920×1080</button>
+  </div>
+  <div class="tips"><span id="fontTip"></span>建议使用 Chrome / Edge · 空格 播放/暂停 · ← → 后退/前进 2 秒 · 数字键 跳转场景 · F 全屏 · A 切换画幅<br>画面自动适配窗口：竖屏窗口出竖版，横屏全屏出横版 · 画面与声音全部由代码实时生成 · 录制时请保持本页在前台</div>
+</div>
+
+<div id="bar" class="hide">
+  <button id="bPlay" title="播放 / 暂停（空格）"><svg viewBox="0 0 16 16"><path id="icoPlay" d="M4 2l10 6-10 6z"/></svg></button>
+  <button id="bReplay" title="重播"><svg viewBox="0 0 16 16"><path d="M8 2a6 6 0 1 1-5.6 3.9l1.8.7A4 4 0 1 0 8 4v2.6L4.2 3.3 8 0z"/></svg></button>
+  <div id="time">00:00 / 00:00</div>
+  <div id="prog"><div class="trk"></div><div class="fil"></div><div class="knb"></div></div>
+  <div id="scn"></div>
+  <button id="bAsp" title="画幅（A）：自动 = 跟随窗口（录屏用）；竖 / 横 = 锁定比例预览，录制与封面导出也按此画幅">画幅：自动</button>
+  <button id="bSub" class="on" title="字幕烧录开关（同时作用于录制）">字幕</button>
+  <button id="bVO" title="配音预留模式：每句字幕时段自动压低配乐 6dB">配音模式</button>
+  <button id="bQ" class="on" title="画质切换（低画质关闭颗粒与光晕、粒子减半）">高画质</button>
+  <button id="bFS" title="全屏（F）">全屏</button>
+  <button id="bSR" title="录屏模式：全屏 · 隐藏界面与鼠标 · 黑场后从头播放（Esc 退出）">录屏模式</button>
+  <button id="bSRT" title="导出 SRT 字幕，可导入剪映">导出SRT</button>
+  <button id="bPNG" title="按当前画幅导出封面 PNG">导出封面</button>
+  <button id="bRec" title="按当前画幅从头录制并导出带声音的视频">● 录制导出</button>
+</div>
+
+<div id="rec"><span class="dot"></span><span id="recT">REC 00:00 / 00:00</span><span>请保持本页在前台</span><button id="bRecStop">提前结束</button></div>
+<div id="toast"></div>
+
+<script>
+'use strict';
+/* =====================================================================
+ *  《示例 —— 取象之法》 —— 国风命理短片模板
+ *  单文件 · 零外部依赖 · Canvas 2D 动画 + Web Audio 程序化配乐
+ *  模块：CONFIG / T / U / Frame（自适应画幅）/ Assets / Stage / Scenes / FX / Subtitle /
+ *        Audio / Film / Recorder / ScreenRec / UI / Main
+ *  画面 render(c, t) 是主时间 t 的纯函数；随机数一律使用固定种子。
+ *  设计坐标固定 1080×1920（竖版）；真实画布可为任意比例，见 Frame 段说明。
+ *  节拍网格：BPM 100，拍长 0.6s，从 t = 0 起算，全片 20 拍。
+ * ===================================================================== */
+
+/* ============================== CONFIG ============================== */
+const CONFIG = {
+  title: '示例 —— 取象之法',
+  seriesName: '系列名',
+  fileName: '示例_取象之法',
+  topTitle: '命理取象｜模板示例',
+  disclaimer: '传统命理取象 · 仅供文化交流 · 不作决策依据',
+  W: 1080, H: 1920, fps: 60, duration: 12.0,
+  /* 自适应画幅：竖版设计坐标里「任何画幅都必须完整可见」的安全带（x 0–1080，y y0–y1）。
+   * 与短视频安全区一致：关键信息只放在这条带内。wingDeco = 横屏时两翼的竖排小字装饰。
+   * lock：null = 画幅跟随窗口（竖横都能出）；'land' = 电脑专用横版（始终 16:9，只提供横版录制）；'port' = 只出竖版。 */
+  frame: { y0: 220, y1: 1550, wingDeco: true, lock: null },
+  rec: { port: [1080, 1920], land: [1920, 1080], vbps: 12e6, abps: 192000 },
+  screenRec: { lead: 3.5, tail: 1.5 },   // 录屏模式：开播前黑场秒数（躲开浏览器的全屏提示）、播完后静帧秒数
+  burnSubtitles: true,     // 字幕烧录进画面（录制同样生效）
+  voiceoverMode: false,    // 配音预留模式：字幕时段配乐自动压低约 6dB
+  coverTime: 2.0,          // 封面帧所取的时间点（秒）
+  mix: { master: 1.1, music: 0.66, sfx: 0.9 },
+  color: {
+    bg: '#07080C', night: '#0E1626', ink: '#0B0A0C', red: '#C8282E', gold: '#D9B46A', accent: '#E2B65C',
+    cyan: '#5EC4E0', silver: '#DDE3EA', paper: '#EFE6D2', moon: '#F3EBD2'
+  },
+  fontBrush: '"STXingkai","华文行楷","Xingkai SC","行楷-简","KaiTi","STKaiti","Kaiti SC","楷体","LXGW WenKai","AR PL UKai CN",serif',
+  fontSerif: '"Noto Serif SC","Source Han Serif SC","Source Han Serif CN","STZhongsong","华文中宋","SimSun","STSong","Songti SC","Noto Serif CJK SC",serif',
+  sub: { y: 1400, size: 58 },
+  beat: 0.6,               // BPM 100
+  scenes: [
+    { n: 1, t0: 0, t1: 4.8, name: '开场 · 一字取象' },
+    { n: 2, t0: 4.8, t1: 9.6, name: '三张取象卡' },
+    { n: 3, t0: 9.6, t1: 12.0, name: '落版' }
+  ]
+};
+const BT = CONFIG.beat;
+const B = n => Math.round(n * BT * 1e4) / 1e4;   // 第 n 拍 → 秒
+
+/* 字幕 = 旁白稿：[开始, 结束, 文本]（单行 ≤ 14 字，互不重叠） */
+CONFIG.subs = [
+  [0.50, 2.30, '八字里怎么"取象"？'],
+  [2.40, 4.60, '一个字，就是一幅画'],
+  [5.00, 7.20, '金是刀刃，火是燃烧'],
+  [7.30, 9.40, '驿马奔走，就是车'],
+  [9.80, 11.60, '大家自行验证、补充']
+];
+
+const W = CONFIG.W, H = CONFIG.H, DUR = CONFIG.duration;
+
+/* 关键事件时间：画面与音频共用这一份常量（不要在别处手写时间） */
+const T = {
+  slash: 0.3, glyph: B(1), seal: B(2), title: 1.4, wipe: 4.4, s2: B(8),
+  cards: [B(9), B(10.5), B(12)], res: B(14), s3: B(16),
+  fade: 11.2
+};
+
+function U0rng(seed) { let a = (Math.floor(seed * 9973) * 2654435761) >>> 0 || 1; return () => { a = (a + 0x6D2B79F5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
+
+/* ============================== U · 工具 ============================== */
+const U = (() => {
+  const hexCache = {};
+  const U = {
+    TAU: Math.PI * 2, D: Math.PI / 180,
+    clamp: (v, a = 0, b = 1) => (v < a ? a : v > b ? b : v),
+    lerp: (a, b, k) => a + (b - a) * k,
+    inv: (a, b, v) => U.clamp((v - a) / (b - a)),
+    eio: k => (k < 0.5 ? 4 * k * k * k : 1 - Math.pow(-2 * k + 2, 3) / 2),
+    eout: k => 1 - Math.pow(1 - k, 3),
+    ein: k => k * k * k,
+    back: (k, s = 1.8) => { const c = s + 1; return 1 + c * Math.pow(k - 1, 3) + s * Math.pow(k - 1, 2); },
+    ss: (a, b, v) => { const k = U.inv(a, b, v); return k * k * (3 - 2 * k); },
+    win(t, a, b, fi = 0.4, fo = 0.4) {
+      if (t < a || t > b) return 0;
+      return Math.min(fi > 0 ? U.clamp((t - a) / fi) : 1, fo > 0 ? U.clamp((b - t) / fo) : 1);
+    },
+    spring: (t, k, w) => (t <= 0 ? 1 : Math.exp(-k * t) * Math.cos(w * t)),   // 解析式阻尼弹簧
+    hash(n) { const x = Math.sin(n * 127.1 + 311.7) * 43758.5453123; return x - Math.floor(x); },
+    rng: U0rng,
+    noise(x, seed = 0) {
+      const i = Math.floor(x), f = x - i, u = f * f * (3 - 2 * f);
+      const a = U.hash(i + seed * 57.31), b = U.hash(i + 1 + seed * 57.31);
+      return a + (b - a) * u;
+    },
+    hex(h) {
+      let v = hexCache[h];
+      if (!v) { const n = parseInt(h.slice(1), 16); v = hexCache[h] = [(n >> 16) & 255, (n >> 8) & 255, n & 255]; }
+      return v;
+    },
+    rgba(c, a = 1) { const v = U.hex(c); return 'rgba(' + v[0] + ',' + v[1] + ',' + v[2] + ',' + U.clamp(a) + ')'; },
+    mixc(c1, c2, k, a = 1) {
+      const p = U.hex(c1), q = U.hex(c2); k = U.clamp(k);
+      return 'rgba(' + Math.round(p[0] + (q[0] - p[0]) * k) + ',' + Math.round(p[1] + (q[1] - p[1]) * k) + ',' + Math.round(p[2] + (q[2] - p[2]) * k) + ',' + a + ')';
+    },
+    mixh(c1, c2, k) {
+      const p = U.hex(c1), q = U.hex(c2); k = U.clamp(k);
+      return '#' + [0, 1, 2].map(i => Math.round(p[i] + (q[i] - p[i]) * k).toString(16).padStart(2, '0')).join('');
+    },
+    shade(c, k) {
+      const v = U.hex(c), f = x => Math.round(k >= 0 ? x + (255 - x) * k : x * (1 + k)).toString(16).padStart(2, '0');
+      return '#' + f(v[0]) + f(v[1]) + f(v[2]);
+    },
+    fmt(t) { t = Math.max(0, t); const m = Math.floor(t / 60), s = Math.floor(t % 60); return String(m).padStart(2, '0') + ':' + String(s).padStart(2, '0'); },
+    midi: m => 440 * Math.pow(2, (m - 69) / 12),
+    q2: (a, b, c, k) => (1 - k) * (1 - k) * a + 2 * k * (1 - k) * b + k * k * c
+  };
+  return U;
+})();
+/* 折线插值（数值 / 颜色）：关键帧 [[t, v], ...] */
+function pw(pts, x) {
+  if (x <= pts[0][0]) return pts[0][1];
+  for (let i = 1; i < pts.length; i++) if (x <= pts[i][0]) { const a = pts[i - 1], b = pts[i]; return b[0] === a[0] ? b[1] : a[1] + (b[1] - a[1]) * (x - a[0]) / (b[0] - a[0]); }
+  return pts[pts.length - 1][1];
+}
+function pwc(pts, x) {
+  if (x <= pts[0][0]) return pts[0][1];
+  for (let i = 1; i < pts.length; i++) if (x <= pts[i][0]) { const a = pts[i - 1], b = pts[i]; return U.mixh(a[1], b[1], b[0] === a[0] ? 1 : (x - a[0]) / (b[0] - a[0])); }
+  return pts[pts.length - 1][1];
+}
+
+/* 画质开关 */
+const Q = { hi: true, dprCap: 2, part: 1, set(h) { this.hi = h; this.dprCap = h ? 2 : 1; this.part = h ? 1 : 0.5; } };
+const UIState = { subs: CONFIG.burnSubtitles, aspect: CONFIG.frame.lock || 'auto' };   // aspect: auto | port | land
+
+const FB = (px, w = 400) => w + ' ' + px + 'px ' + CONFIG.fontBrush;   // 书法字体
+const FS = (px, w = 400) => w + ' ' + px + 'px ' + CONFIG.fontSerif;   // 宋体/衬线
+
+/* ============================== Frame · 自适应画幅 ==============================
+ * 设计坐标永远是 1080×1920（竖版），场景代码照旧按这个坐标写。真实画布 fw×fh 可以是任何比例：
+ *   s = min(fw / 1080, fh / (y1 − y0))     → 安全带 [0,1080]×[y0,y1] 一定完整可见，并尽量放大
+ *   V = 画布在设计坐标里的可见矩形          → 9:16 时正好 0..1080 × 0..1920；16:9 时左右变宽（约 −625…1705）、上下收到安全带
+ * 规则：铺满全屏的东西（背景、闪白、暗角、颗粒、转场、粒子场、从画外入场）一律用 V，不用 (0,0,W,H)。
+ *       预渲染的整幅横向贴图（远山、地面等）要覆盖 BLEED 范围，横屏两翼才不会露底。 */
+const BLEED = { x0: -1300, x1: 2380, y0: -400, y1: 2320 };   // 支持到约 24:9 横屏 / 9:24 竖屏
+function frameLayout(fw, fh) {
+  const F = CONFIG.frame, band = F.y1 - F.y0;
+  const s = Math.min(fw / W, fh / band);
+  const vw = fw / s, vh = fh / s;
+  const cy = U.clamp(H / 2, F.y1 - vh / 2, F.y0 + vh / 2);
+  const x0 = W / 2 - vw / 2, y0 = cy - vh / 2;
+  return { fw, fh, s, ox: -x0 * s, oy: -y0 * s, land: fw > fh * 1.05, V: { x0, y0, x1: x0 + vw, y1: y0 + vh, w: vw, h: vh, cx: W / 2, cy } };
+}
+let FRM = frameLayout(W, H), V = FRM.V;   // 当前显示布局；render() 开头按传入布局切换 V
+const fillV = (c, style) => { c.fillStyle = style; c.fillRect(V.x0 - 4, V.y0 - 4, V.w + 8, V.h + 8); };
+const vx = u => V.x0 + u * V.w, vy = v => V.y0 + v * V.h;            // 归一化坐标 → 可见矩形
+const vCount = n => Math.ceil(n * (V.w * V.h) / (W * H));             // 粒子场数量按可见面积缩放
+const wingL = () => V.x0 < -60, wingR = () => V.x1 > W + 60;          // 横屏时是否有左右两翼
+
+/* ============================== Assets · 离屏缓存 ============================== */
+const A = {};
+function mkCanvas(w, h) { const c = document.createElement('canvas'); c.width = Math.max(1, Math.ceil(w)); c.height = Math.max(1, Math.ceil(h)); return c; }
+function rrPath(p, x, y, w, h, r) {
+  r = Math.min(r, w / 2, h / 2);
+  p.moveTo(x + r, y); p.lineTo(x + w - r, y); p.quadraticCurveTo(x + w, y, x + w, y + r);
+  p.lineTo(x + w, y + h - r); p.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
+  p.lineTo(x + r, y + h); p.quadraticCurveTo(x, y + h, x, y + h - r);
+  p.lineTo(x, y + r); p.quadraticCurveTo(x, y, x + r, y); p.closePath();
+}
+const _pats = new WeakMap();
+function patFor(c, key, img) {
+  let m = _pats.get(c); if (!m) { m = {}; _pats.set(c, m); }
+  return m[key] || (m[key] = c.createPattern(img, 'repeat'));
+}
+
+/* 渐变填充 */
+const Fill = {
+  grad(stops) { return (g, x, y, w, h) => { const gr = g.createLinearGradient(0, y, 0, y + h); stops.forEach(s => gr.addColorStop(s[0], s[1])); return gr; }; },
+  tone(col) { return Fill.grad([[0, U.shade(col, 0.6)], [0.45, U.shade(col, 0.12)], [1, U.shade(col, -0.3)]]); }
+};
+Fill.silver = Fill.grad([[0, '#FFFFFF'], [0.32, '#E6E9EC'], [0.5, '#A3A9B0'], [0.6, '#F2F4F6'], [1, '#B9BEC4']]);
+Fill.fire = Fill.grad([[0, '#FFE08A'], [0.32, '#FF9A3C'], [0.66, '#E8502E'], [1, '#8E1B10']]);
+Fill.amber = Fill.grad([[0, '#FFF0C2'], [0.45, '#F2B84B'], [1, '#9A6A1E']]);
+Fill.gold = Fill.grad([[0, '#FFF3CF'], [0.4, '#EBC77E'], [0.55, '#B08A47'], [0.66, '#F2D690'], [1, '#B8924B']]);
+Fill.paper = Fill.grad([[0, '#FBF5E6'], [1, '#D8CCB0']]);
+Fill.cinnabar = Fill.grad([[0, '#F0685A'], [0.5, '#C8282E'], [1, '#7E151A']]);
+
+/* 文字字形缓存：返回 {c, glow, w, h, bx, by, bw, bh}；绘制时以包围盒中心对齐 */
+function makeGlyph(text, px, family, weight, fill, opt = {}) {
+  const font = weight + ' ' + px + 'px ' + family;
+  const mg = mkCanvas(4, 4).getContext('2d'); mg.font = font;
+  const m = mg.measureText(text);
+  const L = Math.ceil(m.actualBoundingBoxLeft || 0), R = Math.ceil(m.actualBoundingBoxRight || m.width);
+  const As = Math.ceil(m.actualBoundingBoxAscent || px * 0.88), De = Math.ceil(m.actualBoundingBoxDescent || px * 0.12);
+  const blur = opt.glow ? opt.glow.b : 0;
+  const pad = Math.ceil(Math.max(px * 0.14, blur * 1.9, 8));
+  const bw = L + R, bh = As + De, w = bw + pad * 2, h = bh + pad * 2;
+  const c = mkCanvas(w, h), g = c.getContext('2d');
+  g.font = font; g.textAlign = 'left'; g.textBaseline = 'alphabetic';
+  const x = pad + L, y = pad + As;
+  if (opt.stroke) { g.lineJoin = 'round'; g.lineWidth = opt.stroke.w * 2; g.strokeStyle = opt.stroke.c; g.strokeText(text, x, y); }
+  g.fillStyle = typeof fill === 'function' ? fill(g, pad, pad, bw, bh) : fill;
+  g.fillText(text, x, y);
+  let glow = null;
+  if (opt.glow) {
+    glow = mkCanvas(w, h); const gg = glow.getContext('2d');
+    gg.font = font; gg.textAlign = 'left'; gg.textBaseline = 'alphabetic';
+    gg.shadowColor = opt.glow.c; gg.shadowBlur = blur; gg.shadowOffsetX = 10000; gg.fillStyle = '#000';
+    gg.fillText(text, x - 10000, y); gg.fillText(text, x - 10000, y);   // 仅保留阴影 = 光晕
+  }
+  return { c, glow, w, h, bx: pad, by: pad, bw, bh, scratch: null };
+}
+function drawGlyph(c, G, x, y, s = 1, a = 1, ga = 0) {
+  if (!G || a <= 0.003) return;
+  const w = G.w * s, h = G.h * s, x0 = x - w / 2, y0 = y - h / 2;
+  c.save(); c.globalAlpha *= Math.min(1, a);
+  if (ga > 0 && G.glow && Q.hi) {
+    const ba = c.globalAlpha; c.globalCompositeOperation = 'lighter'; c.globalAlpha = ba * Math.min(1, ga);
+    c.drawImage(G.glow, x0, y0, w, h); c.globalCompositeOperation = 'source-over'; c.globalAlpha = ba;
+  }
+  c.drawImage(G.c, x0, y0, w, h);
+  c.restore();
+}
+/* 高光扫过：以字形为遮罩的斜向光带 */
+function sweepGlyph(c, G, x, y, s, k, a = 0.9, band = 0.16) {
+  if (!G || k <= 0 || k >= 1 || a <= 0.003) return;
+  if (!G.scratch) G.scratch = mkCanvas(G.w, G.h);
+  const sc = G.scratch, g = sc.getContext('2d');
+  g.globalCompositeOperation = 'source-over'; g.clearRect(0, 0, G.w, G.h); g.drawImage(G.c, 0, 0);
+  g.globalCompositeOperation = 'source-in';
+  const p = -0.25 + k * 1.5;
+  const gr = g.createLinearGradient(0, 0, G.w, G.h * 0.7);
+  const s0 = U.clamp(p - band), s1 = U.clamp(p), s2 = U.clamp(p + band);
+  gr.addColorStop(0, 'rgba(255,255,255,0)'); gr.addColorStop(s0, 'rgba(255,255,255,0)');
+  gr.addColorStop(s1, 'rgba(255,255,255,1)'); gr.addColorStop(s2, 'rgba(255,255,255,0)'); gr.addColorStop(1, 'rgba(255,255,255,0)');
+  g.fillStyle = gr; g.fillRect(0, 0, G.w, G.h);
+  c.save(); c.globalCompositeOperation = 'lighter'; c.globalAlpha *= a;
+  c.drawImage(sc, x - G.w * s / 2, y - G.h * s / 2, G.w * s, G.h * s); c.restore();
+}
+/* 字形采样点：从离屏渲染的字形像素中按固定种子取 n 个点（相对字形中心），用于粒子碎裂 / 重组 */
+function glyphPoints(G, n, seed, step = 3) {
+  const g = G.c.getContext('2d'), d = g.getImageData(0, 0, G.w, G.h).data, pts = [];
+  for (let y = 0; y < G.h; y += step) for (let x = 0; x < G.w; x += step) if (d[(y * G.w + x) * 4 + 3] > 120) pts.push([x - G.w / 2, y - G.h / 2]);
+  const r = U.rng(seed);
+  for (let i = pts.length - 1; i > 0; i--) { const j = Math.floor(r() * (i + 1)); const q = pts[i]; pts[i] = pts[j]; pts[j] = q; }
+  const out = []; for (let i = 0; i < n; i++) out.push(pts.length ? pts[i % pts.length] : [0, 0]);
+  return out;
+}
+
+/* 光晕贴图（按颜色缓存）—— 代替每帧大面积 shadowBlur */
+const _glow = {};
+function glowSprite(col) {
+  if (_glow[col]) return _glow[col];
+  const s = 128, c = mkCanvas(s, s), g = c.getContext('2d'), v = U.hex(col);
+  const gr = g.createRadialGradient(64, 64, 0, 64, 64, 64), b = v[0] + ',' + v[1] + ',' + v[2];
+  gr.addColorStop(0, 'rgba(' + b + ',1)'); gr.addColorStop(0.22, 'rgba(' + b + ',0.55)');
+  gr.addColorStop(0.55, 'rgba(' + b + ',0.14)'); gr.addColorStop(1, 'rgba(' + b + ',0)');
+  g.fillStyle = gr; g.fillRect(0, 0, s, s);
+  return (_glow[col] = c);
+}
+function glow(c, x, y, r, col, a) {
+  if (a <= 0.004 || r <= 0) return;
+  c.save(); c.globalCompositeOperation = 'lighter'; c.globalAlpha *= Math.min(1, a);
+  c.drawImage(glowSprite(col), x - r, y - r, r * 2, r * 2); c.restore();
+}
+
+/* 宣纸纤维纹理（可平铺） */
+function makePaper() {
+  const s = 512, c = mkCanvas(s, s), g = c.getContext('2d'), r = U.rng(11);
+  const id = g.createImageData(s, s), d = id.data;
+  for (let i = 0; i < s * s; i++) {
+    const v = 150 + r() * 105;
+    d[i * 4] = v; d[i * 4 + 1] = v * 0.94; d[i * 4 + 2] = v * 0.84; d[i * 4 + 3] = r() < 0.55 ? r() * 40 : 0;
+  }
+  g.putImageData(id, 0, 0);
+  g.lineCap = 'round';
+  for (let i = 0; i < 520; i++) {
+    const x = r() * s, y = r() * s, len = 8 + r() * 46, an = r() * U.TAU;
+    const jx = (r() - 0.5) * 10, jy = (r() - 0.5) * 10;
+    g.strokeStyle = 'rgba(236,224,196,' + (0.05 + r() * 0.12).toFixed(3) + ')'; g.lineWidth = 0.4 + r() * 1.1;
+    for (const ox of [-s, 0, s]) for (const oy of [-s, 0, s]) {
+      const X = x + ox, Y = y + oy;
+      if (X < -60 || X > s + 60 || Y < -60 || Y > s + 60) continue;
+      g.beginPath(); g.moveTo(X, Y);
+      g.quadraticCurveTo(X + Math.cos(an) * len * 0.5 + jx, Y + Math.sin(an) * len * 0.5 + jy, X + Math.cos(an) * len, Y + Math.sin(an) * len);
+      g.stroke();
+    }
+  }
+  return c;
+}
+function makeGrain(seed) {
+  const s = 256, c = mkCanvas(s, s), g = c.getContext('2d'), r = U.rng(seed + 77);
+  const id = g.createImageData(s, s), d = id.data;
+  for (let i = 0; i < s * s; i++) { const v = r() * 255; d[i * 4] = d[i * 4 + 1] = d[i * 4 + 2] = v; d[i * 4 + 3] = 255; }
+  g.putImageData(id, 0, 0); return c;
+}
+/* 暗角：正方形径向渐变，绘制时拉伸到 V（横屏自动变成宽椭圆） */
+function makeVignette() {
+  const s = 360, c = mkCanvas(s, s), g = c.getContext('2d');
+  const gr = g.createRadialGradient(s / 2, s / 2, s * 0.2, s / 2, s / 2, s * 0.5 * 1.04);
+  gr.addColorStop(0, 'rgba(0,0,0,0)'); gr.addColorStop(0.6, 'rgba(0,0,0,0.3)'); gr.addColorStop(1, 'rgba(0,0,0,0.78)');
+  g.fillStyle = gr; g.fillRect(0, 0, s, s); return c;
+}
+
+/* 方印贴图（可为长方形）：朱砂印面 + 米白内框 + 大字，边缘带固定种子的残缺磨损 */
+function makeSeal(wd, ht, text, seed, o = {}) {
+  const c = mkCanvas(wd, ht), g = c.getContext('2d'), r = U.rng(seed), m = Math.min(wd, ht);
+  const gr = g.createLinearGradient(0, 0, wd, ht);
+  gr.addColorStop(0, '#D8363A'); gr.addColorStop(0.55, '#C8282E'); gr.addColorStop(1, '#8E1B20');
+  g.fillStyle = gr; g.beginPath(); rrPath(g, 0, 0, wd, ht, m * 0.04); g.fill();
+  const id = g.getImageData(0, 0, wd, ht), d = id.data;
+  for (let i = 0; i < wd * ht; i++) { if (d[i * 4 + 3] === 0) continue; const n = (r() - 0.5) * 34; d[i * 4] += n; d[i * 4 + 1] += n * 0.4; d[i * 4 + 2] += n * 0.4; }
+  g.putImageData(id, 0, 0);
+  const b = m * 0.07, lw = Math.max(2, m * 0.028);
+  g.strokeStyle = '#F1E4C8'; g.lineWidth = lw; g.strokeRect(b, b, wd - b * 2, ht - b * 2);
+  g.fillStyle = '#F3E6CC'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.font = FB(m * (o.fs || 0.7));
+  const chars = [...text], n = chars.length, gap = (wd - b * 4) / n;
+  chars.forEach((ch, i) => g.fillText(ch, n === 1 ? wd / 2 : b * 2 + gap * (i + 0.5), ht / 2 + m * 0.04));
+  g.globalCompositeOperation = 'destination-out';
+  const per = (wd + ht) * 0.25;
+  for (let i = 0; i < per; i++) {
+    const side = Math.floor(r() * 4), p = r(), d0 = r() * m * 0.025, rr = 0.6 + r() * m * 0.012;
+    const x = side === 0 ? p * wd : side === 1 ? wd - d0 : side === 2 ? p * wd : d0, y = side === 0 ? d0 : side === 1 ? p * ht : side === 2 ? ht - d0 : p * ht;
+    g.beginPath(); g.arc(x, y, rr, 0, U.TAU); g.fill();
+  }
+  g.globalAlpha = 0.35;
+  for (let i = 0; i < per * 0.5; i++) { g.beginPath(); g.arc(r() * wd, r() * ht, 0.5 + r() * m * 0.008, 0, U.TAU); g.fill(); }
+  g.globalAlpha = 1; g.globalCompositeOperation = 'source-over';
+  return c;
+}
+/* 水墨横扫转场贴图：中段全黑，两侧是逐行抖动的飞白毛边（高 1920，绘制时按 V 的高度拉伸） */
+function makeWipe() {
+  const w = 1700, h = H, c = mkCanvas(w, h), g = c.getContext('2d'), core0 = 250, core1 = 1450;
+  for (let y = 0; y < h; y += 4) {
+    const jl = (U.noise(y * 0.02, 3) - 0.5) * 150 + (U.hash(y * 0.37) - 0.5) * 40, jr = (U.noise(y * 0.02, 9) - 0.5) * 150 + (U.hash(y * 0.71) - 0.5) * 40;
+    const gr = g.createLinearGradient(0, 0, w, 0);
+    const a0 = U.clamp((core0 + jl - 230) / w), a1 = U.clamp((core0 + jl) / w), b0 = U.clamp((core1 + jr) / w), b1 = U.clamp((core1 + jr + 230) / w);
+    gr.addColorStop(0, 'rgba(4,4,6,0)'); gr.addColorStop(a0, 'rgba(4,4,6,0)'); gr.addColorStop(a1, 'rgba(4,4,6,1)');
+    gr.addColorStop(b0, 'rgba(4,4,6,1)'); gr.addColorStop(b1, 'rgba(4,4,6,0)'); gr.addColorStop(1, 'rgba(4,4,6,0)');
+    g.fillStyle = gr; g.fillRect(0, y, w, 4);
+  }
+  return c;
+}
+/* 远山水墨剪影：整幅覆盖 BLEED 宽度（横屏两翼不露底）；绘制时 drawImage(A.mount, BLEED.x0, y) */
+function makeMount() {
+  const w = BLEED.x1 - BLEED.x0, h = 220, c = mkCanvas(w, h), g = c.getContext('2d');
+  [['#1A2232', 96, 70, 0.006, 3], ['#121926', 140, 46, 0.0105, 7]].forEach(([col, base, amp, fq, sd]) => {
+    g.fillStyle = col; g.beginPath(); g.moveTo(0, h);
+    for (let x = 0; x <= w; x += 6) { const X = x + BLEED.x0; g.lineTo(x, base - amp * (0.55 + 0.45 * Math.sin(X * fq + sd)) - 30 * U.noise(X * 0.016, sd)); }
+    g.lineTo(w, h); g.closePath(); g.fill();
+  });
+  const gr = g.createLinearGradient(0, 150, 0, h); gr.addColorStop(0, 'rgba(7,8,12,0)'); gr.addColorStop(1, 'rgba(7,8,12,0.92)');
+  g.fillStyle = gr; g.fillRect(0, 150, w, 70);
+  return c;
+}
+
+/* 火花 / 碎屑：从一点向四周爆开 —— 解析式（发射时刻 + 种子 + 抛体公式），纯函数绘制 */
+function makeBurst(seed, n, x, y, t0, speed, up = 200, life = 1) {
+  const r = U.rng(seed), out = [];
+  for (let i = 0; i < n; i++) { const an = r() * U.TAU, sp = speed * (0.25 + r() * 0.9); out.push({ ox: x, oy: y, vx: Math.cos(an) * sp, vy: Math.sin(an) * sp - r() * up, ts: t0 + r() * 0.04, life: (0.5 + r() * 0.9) * life, hot: r() < 0.45 }); }
+  return out;
+}
+function drawSparks(c, t, arr, grav = 1500, c0 = '#FFFFFF', c1 = '#DDE3EA', c2 = '#FF8A3D', lw = 2.6) {
+  if (!arr) return;
+  c.save(); c.globalCompositeOperation = 'lighter'; c.lineCap = 'round'; c.lineWidth = lw;
+  const n = Math.floor(arr.length * Q.part), base = c.globalAlpha;
+  for (let i = 0; i < n; i++) {
+    const p = arr[i], u = t - p.ts; if (u < 0 || u > p.life) continue;
+    const k = u / p.life, u0 = Math.max(0, u - 0.03);
+    const x = p.ox + p.vx * u, y = p.oy + p.vy * u + 0.5 * grav * u * u;
+    const x0 = p.ox + p.vx * u0, y0 = p.oy + p.vy * u0 + 0.5 * grav * u0 * u0;
+    const mid = p.hot ? '#FFB347' : c1;
+    c.strokeStyle = k < 0.4 ? U.mixc(c0, mid, k / 0.4) : U.mixc(mid, c2, (k - 0.4) / 0.6);
+    c.globalAlpha = base * (1 - k); c.beginPath(); c.moveTo(x0, y0); c.lineTo(x, y); c.stroke();
+  }
+  c.restore();
+}
+
+/* 一次性构建全部离屏资源（需在字体就绪后调用）。【每集改】下半部分的字形 / 印 / 粒子表 */
+A.build = function () {
+  A.paper = makePaper(); A.grain = [0, 1, 2].map(makeGrain); A.vig = makeVignette();
+  A.wipe = makeWipe(); A.mount = makeMount();
+  // 浮尘 / 星点：归一化坐标（u, v ∈ [0,1)），绘制时映射到 V；数组按最宽画幅的 3 倍准备，按可见面积取前 n 个
+  A.dust = Array.from({ length: 180 }, (_, i) => { const r = U.rng(500 + i); return { u: r(), v: r(), s: 0.8 + r() * 2.2, vy: 0.004 + r() * 0.01, f: 0.3 + r() * 0.8, ph: r() * U.TAU, a: 0.15 + r() * 0.35 }; });
+  const br = CONFIG.fontBrush, sf = CONFIG.fontSerif;
+  // S1
+  A.big = makeGlyph('象', 520, br, 400, Fill.gold, { glow: { c: 'rgba(242,210,122,0.75)', b: 30 }, stroke: { w: 3, c: 'rgba(30,20,8,0.9)' } });
+  A.bigPts = glyphPoints(A.big, 420, 5, 4);
+  A.t1 = makeGlyph('一字一象', 110, br, 400, Fill.silver, { glow: { c: 'rgba(94,196,224,0.6)', b: 20 } });
+  A.sealQX = makeSeal(220, 110, '取象', 81, { fs: 0.62 });
+  A.s1Burst = makeBurst(11, 90, 540, 860, T.glyph, 820, 220);
+  // S2
+  A.res = makeGlyph('以象类推', 120, br, 400, Fill.cinnabar, { glow: { c: 'rgba(232,80,46,0.7)', b: 22 }, stroke: { w: 3, c: 'rgba(226,182,92,0.95)' } });
+  // S3
+  A.endA = makeGlyph('示例 · 取象之法', 96, br, 400, Fill.gold, { glow: { c: 'rgba(217,180,106,0.85)', b: 26 } });
+  A.ready = true;
+};

@@ -1,0 +1,334 @@
+
+/* ============================== Film · 播放控制 ============================== */
+const cv = document.getElementById('film'), ctx = cv.getContext('2d');
+let posterMode = true, recording = false, recAspect = 'port', blackout = false;
+
+const Film = {
+  t: 0, playing: false, pc0: 0, pt0: 0, useAudio: false,
+  now() {
+    if (!this.playing) return this.t;
+    if (this.useAudio) return Math.max(this.pt0, AudioEngine.filmTime());
+    return this.pt0 + (performance.now() - this.pc0) / 1000;
+  },
+  play() {
+    if (this.playing) return;
+    if (this.t >= DUR - 0.02) this.t = 0;
+    posterMode = false; this.pt0 = this.t; this.pc0 = performance.now();
+    this.useAudio = AudioEngine.start(this.t); this.playing = true;
+  },
+  pause() { if (!this.playing) return; this.t = this.now(); this.playing = false; AudioEngine.stop(); },
+  seek(t) {
+    t = U.clamp(t, 0, DUR); const was = this.playing;
+    if (was) { AudioEngine.stop(); this.playing = false; }
+    this.t = t; posterMode = false; if (was) this.play();
+  },
+  tick() {
+    if (!this.playing) return;
+    this.t = this.now();
+    if (this.t >= DUR) { this.t = DUR; this.playing = false; AudioEngine.stop(); onFilmEnd(); }
+  }
+};
+
+/* ============================== 画幅 → 画布尺寸 → 布局 ==============================
+ * 显示：画幅「自动」= 画布铺满窗口（竖窗口出竖版、横屏全屏出横版，供电脑录屏软件直接录）；
+ *       「竖 / 横」= 在窗口里按 9:16 / 16:9 留黑边预览。
+ * 录制：画布强制为 CONFIG.rec 里的 1080×1920 或 1920×1080，DPR = 1。 */
+const ASPECT_NAME = { auto: '自动', port: '竖', land: '横' };
+function resolvedAspect() { return UIState.aspect !== 'auto' ? UIState.aspect : (innerWidth > innerHeight * 1.05 ? 'land' : 'port'); }
+function resize() {
+  const iw = innerWidth, ih = innerHeight;
+  let bw, bh, cssW, cssH;
+  if (recording) {
+    [bw, bh] = CONFIG.rec[recAspect];
+    const s = Math.min(iw / bw, ih / bh); cssW = Math.floor(bw * s); cssH = Math.floor(bh * s);
+  } else {
+    if (UIState.aspect === 'auto') { cssW = iw; cssH = ih; }
+    else { const [rw, rh] = CONFIG.rec[UIState.aspect], s = Math.min(iw / rw, ih / rh); cssW = Math.floor(rw * s); cssH = Math.floor(rh * s); }
+    const dpr = Math.min(window.devicePixelRatio || 1, Q.dprCap);
+    bw = Math.max(1, Math.round(cssW * dpr)); bh = Math.max(1, Math.round(cssH * dpr));
+    // 像素上限：设计坐标 1 单位 ≤ 1 画布像素（等价于竖版宽度封顶 1080），4K 全屏也不过载
+    const sMax = Math.min(bw / W, bh / (CONFIG.frame.y1 - CONFIG.frame.y0));
+    if (sMax > 1) { bw = Math.max(1, Math.round(bw / sMax)); bh = Math.max(1, Math.round(bh / sMax)); }
+  }
+  if (cv.width !== bw || cv.height !== bh) { cv.width = bw; cv.height = bh; }
+  cv.style.width = cssW + 'px'; cv.style.height = cssH + 'px';
+  FRM = frameLayout(bw, bh); V = FRM.V;
+}
+/* 把画布变换设成「设计坐标 → 画布像素」；dx, dy 为额外的像素偏移（QA 网格用） */
+function applyLayout(c, L, dx = 0, dy = 0) { c.setTransform(L.s, 0, 0, L.s, L.ox + dx, L.oy + dy); c.globalAlpha = 1; c.globalCompositeOperation = 'source-over'; }
+function draw() {
+  ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over';
+  if (!A.ready || blackout) { ctx.fillStyle = blackout ? '#000' : '#0A0B10'; ctx.fillRect(0, 0, cv.width, cv.height); return; }
+  applyLayout(ctx, FRM);
+  render(ctx, posterMode ? CONFIG.coverTime : Film.t, posterMode ? { noSubs: true } : {});
+}
+
+/* ============================== UI ============================== */
+const $ = id => document.getElementById(id);
+const cover = $('cover'), bar = $('bar');
+let toastT = null, idleT = null, dragging = false, dragWas = false;
+function toast(msg, ms = 2400) { const el = $('toast'); el.textContent = msg; el.classList.add('show'); clearTimeout(toastT); toastT = setTimeout(() => el.classList.remove('show'), ms); }
+function download(blob, name) {
+  const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name;
+  document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 4000);
+}
+function hideCover() { cover.classList.add('gone'); }
+function showBar() {
+  if (recording || SR.on || !cover.classList.contains('gone')) return;
+  bar.classList.remove('hide'); document.body.classList.remove('idle');
+  clearTimeout(idleT);
+  idleT = setTimeout(() => { if (Film.playing && !dragging) { bar.classList.add('hide'); document.body.classList.add('idle'); } }, 2500);
+}
+async function startFromCover() {
+  await AudioEngine.ensure();
+  hideCover(); Film.seek(0); Film.play(); showBar();
+  if (!AudioEngine.ok()) toast('音频未能启动，将静音播放');
+}
+async function togglePlay() {
+  if (Film.playing) Film.pause();
+  else { await AudioEngine.ensure(); Film.play(); }
+  showBar();
+}
+function seekRel(d) { Film.seek(Film.now() + d); showBar(); }
+function setAspect(a) {
+  if (CONFIG.frame.lock) return;   // 锁定画幅的版本（如电脑专用横版）不允许切换
+  UIState.aspect = a; $('bAsp').textContent = '画幅：' + ASPECT_NAME[a]; $('bAsp').classList.toggle('on', a !== 'auto');
+  resize(); toast(a === 'auto' ? '画幅：自动（跟随窗口，录屏用）' : '画幅：锁定' + (a === 'land' ? '横版 16:9' : '竖版 9:16') + '（录制与封面导出同此画幅）');
+}
+const cycleAspect = () => setAspect({ auto: 'port', port: 'land', land: 'auto' }[UIState.aspect]);
+
+// 场景按钮与进度条刻度
+CONFIG.scenes.forEach(s => {
+  const b = document.createElement('button'); b.textContent = s.n; b.title = s.name; b.dataset.n = s.n;
+  b.onclick = () => { Film.seek(s.t0); showBar(); }; $('scn').appendChild(b);
+  if (s.t0 > 0) { const m = document.createElement('div'); m.className = 'mk'; m.style.left = (s.t0 / DUR * 100) + '%'; $('prog').appendChild(m); }
+});
+
+// 【每集加】进度条的额外刻度等 UI 小改动写在这里
+
+/* 锁定画幅：隐藏画幅按钮和另一种画幅的录制按钮，封面提示改成对应画幅 */
+if (CONFIG.frame.lock) {
+  $('bAsp').style.display = 'none';
+  $(CONFIG.frame.lock === 'land' ? 'btnRecPort' : 'btnRecLand').style.display = 'none';
+}
+
+const prog = $('prog');
+function progSeek(e) { const r = prog.getBoundingClientRect(); Film.seek(U.clamp((e.clientX - r.left) / r.width) * DUR); }
+prog.addEventListener('pointerdown', e => { dragging = true; dragWas = Film.playing; Film.pause(); prog.setPointerCapture(e.pointerId); progSeek(e); });
+prog.addEventListener('pointermove', e => { if (dragging) progSeek(e); });
+const endDrag = async () => { if (!dragging) return; dragging = false; if (dragWas) { await AudioEngine.ensure(); Film.play(); } showBar(); };
+prog.addEventListener('pointerup', endDrag); prog.addEventListener('pointercancel', endDrag);
+
+$('btnStart').onclick = startFromCover;
+$('btnScreenRec').onclick = () => startScreenRec();
+$('btnRecPort').onclick = () => startRecording('port');
+$('btnRecLand').onclick = () => startRecording('land');
+$('bPlay').onclick = togglePlay;
+$('bReplay').onclick = async () => { await AudioEngine.ensure(); Film.seek(0); Film.play(); showBar(); };
+$('bAsp').onclick = cycleAspect;
+$('bSub').onclick = () => { UIState.subs = !UIState.subs; $('bSub').classList.toggle('on', UIState.subs); toast(UIState.subs ? '字幕：开（录制同样烧录）' : '字幕：关'); };
+$('bVO').onclick = () => {
+  CONFIG.voiceoverMode = !CONFIG.voiceoverMode; $('bVO').classList.toggle('on', CONFIG.voiceoverMode);
+  if (Film.playing) Film.seek(Film.now());
+  toast(CONFIG.voiceoverMode ? '配音模式：开 —— 字幕时段配乐自动压低 6dB' : '配音模式：关');
+};
+$('bQ').onclick = () => { Q.set(!Q.hi); $('bQ').classList.toggle('on', Q.hi); $('bQ').textContent = Q.hi ? '高画质' : '低画质'; resize(); };
+function toggleFS() { if (document.fullscreenElement) document.exitFullscreen(); else document.documentElement.requestFullscreen().catch(() => {}); }
+$('bFS').onclick = toggleFS;
+$('bSR').onclick = () => startScreenRec();
+$('bSRT').onclick = exportSRT;
+$('bPNG').onclick = exportCover;
+$('bRec').onclick = () => startRecording(resolvedAspect());
+$('bRecStop').onclick = () => stopRecording();
+addEventListener('mousemove', showBar);
+addEventListener('resize', resize);
+document.addEventListener('fullscreenchange', () => { resize(); if (SR.on && SR.fs && !document.fullscreenElement) exitScreenRec(); });
+cv.addEventListener('dblclick', () => { if (SR.on) exitScreenRec(); });
+addEventListener('keydown', e => {
+  if (recording) return;
+  if (SR.on) {   // 录屏模式：只认 Esc（退出）与空格（暂停/继续），不弹任何界面
+    if (e.code === 'Escape') exitScreenRec();
+    else if (e.code === 'Space' && !blackout) { e.preventDefault(); if (Film.playing) Film.pause(); else Film.play(); }
+    return;
+  }
+  if (!cover.classList.contains('gone')) { if ((e.code === 'Space' || e.code === 'Enter') && A.ready) { e.preventDefault(); startFromCover(); } return; }
+  if (e.code === 'Space') { e.preventDefault(); togglePlay(); }
+  else if (e.code === 'ArrowLeft') seekRel(-2);
+  else if (e.code === 'ArrowRight') seekRel(2);
+  else if (e.code === 'KeyF') toggleFS();
+  else if (e.code === 'KeyA') cycleAspect();
+  else if (/^Digit[1-9]$/.test(e.code)) { const s = CONFIG.scenes[+e.code.slice(5) - 1]; if (s) { Film.seek(s.t0); showBar(); } }
+});
+
+function updateUI() {
+  const t = posterMode ? 0 : Film.t;
+  $('time').textContent = U.fmt(t) + ' / ' + U.fmt(DUR);
+  const k = t / DUR * 100; prog.querySelector('.fil').style.width = k + '%'; prog.querySelector('.knb').style.left = k + '%';
+  $('icoPlay').setAttribute('d', Film.playing ? 'M4 2h3v12H4zM9 2h3v12H9z' : 'M4 2l10 6-10 6z');
+  const cur = CONFIG.scenes.find(s => t >= s.t0 && t < s.t1) || CONFIG.scenes[CONFIG.scenes.length - 1];
+  for (const b of $('scn').children) b.classList.toggle('cur', +b.dataset.n === cur.n);
+  if (recording) $('recT').textContent = 'REC ' + U.fmt(Film.t) + ' / ' + U.fmt(DUR);
+}
+
+/* ============================== 录屏模式（给电脑录屏软件用） ==============================
+ * 进入全屏 → 立即隐藏封面 / 控制条 / 提示 / 鼠标 → 黑场 CONFIG.screenRec.lead 秒（躲开浏览器的「按 Esc 退出全屏」提示）
+ * → 从 0 播到结尾 → 停在最后一帧不弹任何界面。Esc 或双击画面退出。剪辑时把开头黑场剪掉即可。 */
+const SR = { on: false, fs: false, timer: 0 };
+async function startScreenRec() {
+  if (recording || SR.on || !A.ready) return;
+  await AudioEngine.ensure();
+  SR.fs = false;
+  try { if (!document.fullscreenElement) await document.documentElement.requestFullscreen(); SR.fs = true; } catch (e) { /* 不支持全屏时照常进行，用户可自行按 F11 */ }
+  cover.classList.add('instant', 'gone'); bar.classList.add('hide');
+  document.body.classList.add('screenrec'); SR.on = true;
+  Film.pause(); Film.t = 0; posterMode = false; blackout = true; resize();
+  clearTimeout(SR.timer);
+  SR.timer = setTimeout(() => { if (!SR.on) return; blackout = false; Film.seek(0); Film.play(); }, CONFIG.screenRec.lead * 1000);
+}
+function exitScreenRec() {
+  if (!SR.on) return;
+  SR.on = false; clearTimeout(SR.timer); blackout = false; Film.pause();
+  document.body.classList.remove('screenrec'); cover.classList.remove('instant');
+  if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+  resize(); showBar(); toast('已退出录屏模式');
+}
+
+/* ============================== 导出：SRT / 封面 ============================== */
+function srtTime(t) {
+  const ms = Math.round(t * 1000), h = Math.floor(ms / 3600000), m = Math.floor(ms / 60000) % 60, s = Math.floor(ms / 1000) % 60, r = ms % 1000;
+  return String(h).padStart(2, '0') + ':' + String(m).padStart(2, '0') + ':' + String(s).padStart(2, '0') + ',' + String(r).padStart(3, '0');
+}
+function exportSRT() {
+  const txt = CONFIG.subs.map((s, i) => (i + 1) + '\r\n' + srtTime(s[0]) + ' --> ' + srtTime(s[1]) + '\r\n' + s[2] + '\r\n').join('\r\n');
+  download(new Blob(['\ufeff' + txt], { type: 'text/plain;charset=utf-8' }), CONFIG.fileName + '.srt');
+  toast('已导出字幕 ' + CONFIG.fileName + '.srt');
+}
+/* 按当前画幅导出封面（自动画幅时按窗口方向）：竖 1080×1920 / 横 1920×1080 */
+function renderStill(t, asp, o = {}) {
+  const [w, h] = CONFIG.rec[asp], c = mkCanvas(w, h), g = c.getContext('2d'), L2 = frameLayout(w, h);
+  applyLayout(g, L2); render(g, t, Object.assign({ L: L2 }, o)); return c;
+}
+function exportCover() {
+  if (!A.ready) return;
+  const asp = resolvedAspect(), c = renderStill(CONFIG.coverTime, asp, { noSubs: true });
+  const name = CONFIG.fileName + '_封面_' + (asp === 'land' ? '横' : '竖') + '.png';
+  c.toBlob(b => { download(b, name); toast('已导出封面 ' + c.width + '×' + c.height); }, 'image/png');
+}
+
+/* ============================== Recorder · 录制导出（竖 / 横） ============================== */
+let rec = null, recChunks = [], recMime = '', recVS = null;
+function pickMime() {
+  if (!window.MediaRecorder) return null;
+  const list = ['video/mp4;codecs=avc1.640028,mp4a.40.2', 'video/mp4;codecs=avc1.64002A,mp4a.40.2', 'video/mp4;codecs=avc1,mp4a.40.2', 'video/mp4',
+    'video/webm;codecs=vp9,opus', 'video/webm;codecs=vp8,opus', 'video/webm'];
+  for (const m of list) { try { if (MediaRecorder.isTypeSupported(m)) return m; } catch (e) { /* 继续降级 */ } }
+  return null;
+}
+async function startRecording(asp) {
+  if (recording || SR.on || !A.ready) return;
+  const mime = pickMime();
+  if (!mime) { toast('当前浏览器不支持 MediaRecorder，请使用新版 Chrome / Edge'); return; }
+  if (!cv.captureStream) { toast('当前浏览器不支持 canvas.captureStream'); return; }
+  const ok = await AudioEngine.ensure();
+  if (!ok) { toast('音频初始化失败，无法录制带声音的视频'); return; }
+  recAspect = asp === 'land' ? 'land' : 'port';
+  hideCover(); Film.pause(); Film.t = 0; posterMode = false;
+  recording = true; document.body.classList.add('recording'); resize(); draw();
+  recVS = cv.captureStream(CONFIG.fps);
+  const ms = new MediaStream([...recVS.getVideoTracks(), ...AudioEngine.stream().getAudioTracks()]);
+  try { rec = new MediaRecorder(ms, { mimeType: mime, videoBitsPerSecond: CONFIG.rec.vbps, audioBitsPerSecond: CONFIG.rec.abps }); }
+  catch (e) { try { rec = new MediaRecorder(ms); } catch (e2) { toast('录制器创建失败'); finishRecUI(); return; } }
+  recMime = rec.mimeType || mime; recChunks = [];
+  const tagName = recAspect === 'land' ? '_横版' : '_竖版';
+  rec.ondataavailable = e => { if (e.data && e.data.size) recChunks.push(e.data); };
+  rec.onstop = () => {
+    const type = recMime.split(';')[0], ext = type.indexOf('mp4') >= 0 ? 'mp4' : 'webm';
+    const blob = new Blob(recChunks, { type }), name = CONFIG.fileName + tagName + '.' + ext;
+    download(blob, name);
+    finishRecUI();
+    toast('已导出 ' + name + '（' + (blob.size / 1048576).toFixed(1) + ' MB）', 5000);
+  };
+  rec.start(250);
+  setTimeout(() => Film.play(), 150);
+}
+function finishRecUI() {
+  if (recVS) { recVS.getTracks().forEach(t => t.stop()); recVS = null; }
+  recording = false; document.body.classList.remove('recording'); resize(); showBar();
+}
+function stopRecording() { if (!recording || !rec) return; Film.pause(); if (rec.state !== 'inactive') rec.stop(); }
+function onFilmEnd() {
+  if (recording) setTimeout(stopRecording, 400);
+  else if (SR.on) { /* 录屏模式：停在最后一帧，等用户停止录屏后按 Esc 退出 */ }
+  else showBar();
+}
+
+/* ============================== QA · 帧网格（调试用，不影响正常播放） ==============================
+ * __EP.QA.grid([0.5, 2, 6, 10], 'land', { guides: true })  → 在页面最上层按横版画出 4 帧；guides 画安全带与平台按钮区
+ * __EP.QA.clear()                                         → 移除网格 */
+const QA = {
+  grid(times, asp = 'port', opt = {}) {
+    QA.clear();
+    const [rw, rh] = CONFIG.rec[asp], n = times.length, cols = opt.cols || (asp === 'land' ? Math.min(n, 3) : Math.min(n, 4));
+    const rows = Math.ceil(n / cols), pad = 6, iw = innerWidth, ih = innerHeight;
+    let cw = (iw - pad * (cols + 1)) / cols, ch = cw * rh / rw;
+    const maxH = (ih - pad * (rows + 1)) / rows; if (ch > maxH) { ch = maxH; cw = ch * rw / rh; }
+    cw = Math.floor(cw); ch = Math.floor(ch);
+    const ov = document.createElement('canvas'); ov.id = '__qa'; ov.width = iw; ov.height = ih;
+    ov.style.cssText = 'position:fixed;left:0;top:0;width:' + iw + 'px;height:' + ih + 'px;z-index:99;background:#222';
+    document.body.appendChild(ov);
+    const g = ov.getContext('2d'); g.fillStyle = '#222'; g.fillRect(0, 0, iw, ih);
+    times.forEach((t, i) => {
+      const x = pad + (i % cols) * (cw + pad), y = pad + Math.floor(i / cols) * (ch + pad), L2 = frameLayout(cw, ch);
+      g.save(); g.setTransform(1, 0, 0, 1, 0, 0); g.beginPath(); g.rect(x, y, cw, ch); g.clip();
+      g.fillStyle = '#000'; g.fillRect(x, y, cw, ch);
+      applyLayout(g, L2, x, y); render(g, t, { L: L2 });
+      if (opt.guides) {
+        g.lineWidth = 3 / L2.s; g.setLineDash([12 / L2.s, 8 / L2.s]);
+        g.strokeStyle = 'rgba(0,255,160,0.8)'; g.strokeRect(0, CONFIG.frame.y0, W, CONFIG.frame.y1 - CONFIG.frame.y0);
+        if (asp === 'port') { g.strokeStyle = 'rgba(255,80,80,0.85)'; g.strokeRect(930, 900, 150, 640); }
+        g.setLineDash([]);
+      }
+      g.restore();
+      g.fillStyle = '#ff0'; g.font = '14px Consolas,monospace'; g.fillText('t=' + t, x + 6, y + 16);
+    });
+    return { cols, rows, cell: [cw, ch] };
+  },
+  clear() { const o = document.getElementById('__qa'); if (o) o.remove(); }
+};
+
+/* ============================== Main ============================== */
+/* 判断某字体是否已安装：与两种回退字体逐像素比较（CJK 字宽都是全角，不能只比宽度） */
+function fontInstalled(name) {
+  const c = mkCanvas(110, 60), g = c.getContext('2d');
+  const sig = f => { g.clearRect(0, 0, 110, 60); g.font = '48px ' + f; g.fillStyle = '#000'; g.fillText('永象', 2, 50); const d = g.getImageData(0, 0, 110, 60).data; let h = 0; for (let i = 3; i < d.length; i += 4) h = (h * 31 + d[i]) | 0; return h; };
+  return sig('"' + name + '",monospace') !== sig('monospace') || sig('"' + name + '",serif') !== sig('serif');
+}
+let brushFont = '';
+function frame() { Film.tick(); draw(); updateUI(); requestAnimationFrame(frame); }
+(async function boot() {
+  resize(); draw();
+  // 预加载字体：从本页脚本里收集全部用到的汉字与全角符号
+  const src = (document.querySelector('script') || {}).textContent || '';
+  const chars = [...new Set(src.match(/[\u3000-\u303f\u4e00-\u9fff\uff00-\uffef—…“”·×≠→]/g) || [])].join('');
+  try {
+    await Promise.race([
+      Promise.all([document.fonts.load(FB(100), chars), document.fonts.load(FS(60, 700), chars), document.fonts.load(FS(40, 400), chars), document.fonts.load(FS(40, 900), chars),
+        // CONFIG 里其余 font* 字体族（如囍字专用字体）也一并预热
+        ...Object.keys(CONFIG).filter(k => /^font/.test(k) && typeof CONFIG[k] === 'string' && !/^font(Brush|Serif)$/.test(k)).flatMap(k => [document.fonts.load('400 80px ' + CONFIG[k], chars), document.fonts.load('700 80px ' + CONFIG[k], chars)])]),
+      new Promise(r => setTimeout(r, 2500))
+    ]);
+  } catch (e) { /* 使用回退字体 */ }
+  brushFont = (CONFIG.fontBrush.match(/"([^"]+)"/g) || []).map(s => s.slice(1, -1)).find(fontInstalled) || '';
+  if (!/xingkai|行楷/i.test(brushFont)) {
+    $('fontTip').innerHTML = '<b>提示：本机未安装行楷字体，书法字暂以「' + (brushFont || '系统默认字体') + '」显示；安装华文行楷等行楷字体后刷新即可。</b><br>';
+  }
+  A.build();
+  $('btnStart').disabled = false; $('btnStart').textContent = '「开始播放」';
+  ['btnScreenRec', 'btnRecPort', 'btnRecLand'].forEach(id => { $(id).disabled = false; });
+  requestAnimationFrame(frame);
+})();
+// 调试入口（每集统一叫 __EP，方便复用 QA 脚本）
+window.__EP = { Film, render, renderStill, AudioEngine, A, T, CONFIG, Q, UIState, draw, CUES, QA, frameLayout, setAspect, startRecording, stopRecording, startScreenRec, exitScreenRec, get FRM() { return FRM; }, get brushFont() { return brushFont; } };
+</script>
+</body>
+</html>
