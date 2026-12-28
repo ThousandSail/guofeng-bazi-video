@@ -1,6 +1,6 @@
 # guofeng-bazi-video · 国风命理短片 Skill
 
-**当前版本：1.0.1** · [更新记录](CHANGELOG.md)
+**当前版本：1.0.2** · [更新记录](CHANGELOG.md)
 
 给 [Claude Code](https://claude.com/claude-code) 用的 Skill：把一段八字、命理取象的文字，做成一支国风动画短片。
 
@@ -52,7 +52,7 @@ git clone https://github.com/ThousandSail/guofeng-bazi-video.git .claude/skills/
 
 系列名：（你的账号或栏目名）
 画幅：横竖都要 / 只要横版 / 只要竖版
-时长：60 秒左右
+时长：根据内容建议具体时长，一般 60–120 秒
 风格：悬疑警示 / 国潮诙谐 / 温婉克制（可不填）
 
 请你先写出提示词。
