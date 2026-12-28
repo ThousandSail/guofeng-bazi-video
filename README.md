@@ -1,5 +1,7 @@
 # guofeng-bazi-video · 国风命理短片 Skill
 
+**当前版本：1.0.0** · [更新记录](CHANGELOG.md)
+
 给 [Claude Code](https://claude.com/claude-code) 用的 Skill：把一段八字、命理取象的文字，做成一支国风动画短片。
 
 画面、配乐、音效**全部由代码生成**，不需要图片、音频或剪辑素材。成片是一个 HTML 文件，双击就能播放，并能录制成**竖版 1080×1920** 或**横版 1920×1080** 视频。
@@ -47,7 +49,7 @@ git clone https://github.com/ThousandSail/guofeng-bazi-video.git .claude/skills/
 SKILL.md        流程与规则
 template/       12 秒可运行模板（播放器、录制、音频引擎、34 种民乐与音效）
 components/     地支盘、火焰、印章、红线、卷轴横幅
-scripts/        new 新建 · build 拼接检查 · qa 自动截图检查
+scripts/        new 新建 · build 拼接检查 · qa 自动截图检查 · check-release 发布前检查
 references/     提示词模板与各模块说明
 examples/       完整示例：提示词、源码、成片
 ```
@@ -58,8 +60,21 @@ examples/       完整示例：提示词、源码、成片
 - 不支持手机录屏。
 - 成片的画面精细度取决于所用模型和提示词。
 
+## 反馈问题
+
+在 Issues 里说明现象，并附上成片的版本号：用记事本打开成片 HTML，开头的 `generator` 一行就是。
+
+## 维护者须知
+
+- 版本号的唯一权威是 `SKILL.md` 里的 `metadata.version`。改版本时，`CHANGELOG.md` 顶部和本文开头的“当前版本”要一起改，并重新拼接示例片。
+- 发布前运行 `node scripts/check-release.mjs`：它核对版本号、失效链接、示例片是否为最新，以及有没有误带本机路径、邮箱、密钥。
+- 不想公开的词（真名、内部项目名等）可以一行一个写进 `.release-private.txt`，检查时会一并查找；该文件不会上传。
+
 ## 说明
 
 命理内容仅作传统文化交流，不构成任何决策依据。请勿用于恐吓、断言吉凶或付费改运。
 
-[MIT License](LICENSE)：可自由使用、修改和商用，保留版权声明即可。用它做出的短片归你自己所有。
+**许可**
+
+- 本 Skill 采用 [MIT License](LICENSE)：可自由使用、修改和商用；转发或改编 Skill 时保留版权声明。
+- **你做出的成片归你所有**，HTML 和视频都可以商用，不要求署名或附带许可证，见 [成片例外](LICENSE-OUTPUT.md)。

@@ -63,8 +63,8 @@ try {
   const ready = await run(`(async()=>{for(let i=0;i<100;i++){if(window.__EP&&__EP.A.ready)return true;await new Promise(r=>setTimeout(r,150));}return false;})()`);
   if (!ready) throw new Error('页面没有准备好（window.__EP 不存在或 A.build() 出错）：\n' + errors.join('\n'));
 
-  const info = await run('({dur:__EP.CONFIG.duration,cover:__EP.CONFIG.coverTime,brush:__EP.brushFont,lock:__EP.CONFIG.frame.lock,scenes:__EP.CONFIG.scenes.map(s=>[s.t0,s.t1])})');
-  console.log('✓ 页面就绪：时长 ' + info.dur + 's，' + info.scenes.length + ' 场，书法字体 ' + (info.brush || '系统默认'));
+  const info = await run('({dur:__EP.CONFIG.duration,cover:__EP.CONFIG.coverTime,brush:__EP.brushFont,gen:(document.querySelector("meta[name=generator]")||{}).content||"无来源记录",lock:__EP.CONFIG.frame.lock,scenes:__EP.CONFIG.scenes.map(s=>[s.t0,s.t1])})');
+  console.log('✓ 页面就绪：时长 ' + info.dur + 's，' + info.scenes.length + ' 场，书法字体 ' + (info.brush || '系统默认') + '，' + info.gen);
   let times = opt.times ? opt.times.split(',').map(Number).filter(Number.isFinite) : [info.cover, ...info.scenes.flatMap(([a, b]) => [a + (b - a) * 0.4, b - Math.min(0.6, (b - a) * 0.2)])];
   times = [...new Set(times.map(t => +Math.min(info.dur, Math.max(0, t)).toFixed(2)))].sort((a, b) => a - b);
 

@@ -16,6 +16,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import { spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 
 const [, , dirArg, outArg] = process.argv;
 if (!dirArg || !outArg) {
@@ -28,7 +29,12 @@ const parts = fs.readdirSync(dir)
   .sort((a, b) => parseInt(a.slice(1), 10) - parseInt(b.slice(1), 10) || a.localeCompare(b));
 if (!parts.length) { console.error('目录里没有 p<序号>_*.html / .js 分段：' + dir); process.exit(2); }
 
-const html = parts.map(f => fs.readFileSync(path.join(dir, f), 'utf8')).join('');
+let html = parts.map(f => fs.readFileSync(path.join(dir, f), 'utf8')).join('');
+
+// 来源记录：把 Skill 版本号写进成片，反馈问题时能查到是哪一版做的（版本号唯一来源是 SKILL.md）
+const skillMd = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 'SKILL.md');
+const version = ((fs.existsSync(skillMd) ? fs.readFileSync(skillMd, 'utf8') : '').match(/^\s+version:\s*"([^"]+)"/m) || [])[1] || 'unknown';
+html = html.replace(/<meta name="generator"[^>]*>\r?\n?/g, '').replace('<meta charset="UTF-8">', '<meta charset="UTF-8">\n<meta name="generator" content="guofeng-bazi-video ' + version + '">');
 const warn = [];
 
 // 1) 语法检查：取最后一个 <script> … </script>
@@ -78,6 +84,6 @@ fs.mkdirSync(path.dirname(out), { recursive: true });
 fs.writeFileSync(out, html);
 const kb = (Buffer.byteLength(html, 'utf8') / 1024).toFixed(1);
 console.log('✓ 已生成 ' + out + '（' + kb + ' KB，' + parts.length + ' 段：' + parts.join(' + ') + '）');
-console.log('✓ 语法检查通过');
+console.log('✓ 语法检查通过，来源记录：guofeng-bazi-video ' + version);
 if (warn.length) { console.log('⚠ ' + warn.length + ' 条警告：'); warn.forEach(w => console.log('  - ' + w)); }
 else console.log('✓ 画幅 / 字幕 / 占位检查无警告');

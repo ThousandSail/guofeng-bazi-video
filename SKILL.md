@@ -1,6 +1,9 @@
 ---
 name: guofeng-bazi-video
 description: 制作国风命理知识短片：把一段八字、命理、取象文字写成分镜提示词，再构建成单文件 HTML 动画（Canvas 2D + Web Audio，画面、配乐、音效全部由代码生成，无需素材），同一份文件能录制竖版 1080×1920 和横版 1920×1080。用户想把八字、命理、地支、五行、神煞、易学类文字做成短视频 / 动画 / HTML 视频，要写这类短片的分镜或提示词，或要修改用本 Skill 做过的片子时使用，即使没提到 HTML 或 Skill。
+license: MIT（成片例外见 LICENSE-OUTPUT.md）
+metadata:
+  version: "1.0.0"
 ---
 
 # 国风命理短片制作
@@ -76,5 +79,7 @@ description: 制作国风命理知识短片：把一段八字、命理、取象�
 | `references/adaptive-frame.md` | 写舞台、全屏特效、画外入场时 |
 | `references/audio.md` | 写配乐音效时 |
 | `references/qa.md` | 构建之后 |
+
+成片归用户所有，可商用、不必署名（见 `LICENSE-OUTPUT.md`）。`build.mjs` 会在成片里写入本 Skill 的版本号，用户反馈问题时先看这个。
 
 修改已有片子：改 `build/<slug>/` 的分段，重新拼接并检查受影响的部分，不要直接改成片 HTML，否则下次拼接会丢失。
